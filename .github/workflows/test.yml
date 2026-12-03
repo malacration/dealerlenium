@@ -139,6 +139,7 @@ jobs:
 
       # Every commit in the PR (or push) range, side branches included (no --first-parent);
       # -m also diffs merge commits against each parent, so content added in a merge is scanned.
+      # --text forces textual diffs, so a .gitattributes "-diff"/binary marker cannot hide a file.
       # Output is redacted; exit code 1 on any finding fails the job. Inline gitleaks:allow is not honored.
       - name: Scan commits for secrets
         env:
@@ -161,7 +162,7 @@ jobs:
           echo "Scanning range: $range"
           gitleaks git --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
             --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" \
-            --log-opts="-m --full-history ${range}" .
+            --log-opts="-m --full-history --text ${range}" .
 
       # Defense in depth: also scan the checked-out tree (PR merge result / pushed commit).
       - name: Scan working tree for secrets
