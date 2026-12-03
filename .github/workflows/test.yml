@@ -88,19 +88,64 @@ jobs:
           if-no-files-found: warn
           retention-days: 50
 
+  # Secret gate: gitleaks CLI (pinned release, checksum-verified) instead of gitleaks-action, which
+  # only scans the first page (30) of PR commits and uses --no-merges --first-parent.
   secret-scan:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+      # Default rules only: takes precedence over a .gitleaks.toml in the repo, so a PR cannot
+      # allowlist its own leak. Allowlisting requires changing this workflow.
+      GITLEAKS_CONFIG_TOML: |
+        title = "gitleaks default rules"
+        [extend]
+        useDefault = true
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      # Fails the job when a leak is found (gitleaks exit code 1).
-      - name: Scan secrets with Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+      - name: Install Gitleaks
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+
+      # Every commit in the PR (or push) range, side branches included (no --first-parent);
+      # -m also diffs merge commits against each parent, so content added in a merge is scanned.
+      # Output is redacted; exit code 1 on any finding fails the job.
+      - name: Scan commits for secrets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+              && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            range="${PUSH_BEFORE}..${PUSH_AFTER}"
+          else
+            # New branch or force push with an unknown base: scan the whole history.
+            range="--all"
+          fi
+          echo "Scanning range: $range"
+          gitleaks git --no-banner --redact --exit-code 1 \
+            --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" \
+            --log-opts="-m --full-history ${range}" .
+
+      # Defense in depth: also scan the checked-out tree (PR merge result / pushed commit).
+      - name: Scan working tree for secrets
+        run: |
+          gitleaks dir --no-banner --redact --exit-code 1 \
+            --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" .
