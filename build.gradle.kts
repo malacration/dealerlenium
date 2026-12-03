@@ -87,4 +87,7 @@ dependencyCheck {
     skipTestGroups = false
     formats = listOf("HTML", "JSON")
     System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
+    // CI runs dependencyCheckUpdate as its own step and analyzes with -PnvdAutoUpdate=false,
+    // so a partial NVD download is never cached and the gate result is independent of the update.
+    autoUpdate = (findProperty("nvdAutoUpdate") as String?)?.toBoolean() ?: true
 }

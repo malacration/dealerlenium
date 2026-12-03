@@ -49,9 +49,8 @@ jobs:
         id: nvd-week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-      # NVD database used by dependency-check (plugin default dir under GRADLE_USER_HOME).
-      # Weekly key; the plugin still applies incremental NVD updates on top of the restored copy.
-      # Split restore/save: the combined action only saves on success, and this gate may fail.
+      # NVD database used by dependency-check (plugin default dir under GRADLE_USER_HOME), weekly key.
+      # Split restore/save: the combined action only saves on job success, and the gate may fail.
       - name: Restore NVD data
         id: nvd-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -61,23 +60,30 @@ jobs:
           restore-keys: |
             nvd-data-${{ runner.os }}-
 
-      # Fails the job on any dependency with CVSS >= 7 (see dependencyCheck in build.gradle.kts).
-      - name: Check dependencies for vulnerabilities
-        id: dependency_check
+      # Update the NVD DB on its own (incremental on top of the restored copy).
+      - name: Update NVD data
+        id: nvd-update
         run: |
           chmod +x gradlew
           if [ -z "$NVD_API_KEY" ]; then unset NVD_API_KEY; fi
-          ./gradlew dependencyCheckAnalyze
+          ./gradlew dependencyCheckUpdate
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
-      # Save only when the analysis completed (report exists), so a failed NVD download is not cached.
+      # Never cache a partial DB: save only after a successful update and when there was no exact hit
+      # (the weekly key is immutable). Push-to-main runs seed the cache visible to all PRs.
       - name: Save NVD data
-        if: ${{ always() && steps.nvd-cache.outputs.cache-hit != 'true' && hashFiles('build/reports/dependency-check-report.json') != '' }}
+        if: ${{ steps.nvd-update.outcome == 'success' && steps.nvd-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/dependency-check-data
           key: nvd-data-${{ runner.os }}-${{ steps.nvd-week.outputs.week }}
+
+      # Fails the job on any dependency with CVSS >= 7 (see dependencyCheck in build.gradle.kts).
+      # Auto-update disabled: uses the DB prepared by the previous step.
+      - name: Check dependencies for vulnerabilities
+        id: dependency_check
+        run: ./gradlew dependencyCheckAnalyze -PnvdAutoUpdate=false
 
       - name: Upload dependency vulnerability report
         if: ${{ always() && steps.dependency_check.outcome != 'skipped' }}
