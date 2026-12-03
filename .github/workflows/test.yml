@@ -124,9 +124,22 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
+      # gitleaks always loads {source}/.gitleaksignore (even with --gitleaks-ignore-path) and the
+      # git-history scan also reads it from the working tree, so remove in-repo allowlist files before
+      # scanning: a PR must not be able to suppress its own findings. Suppressions need a workflow change.
+      - name: Remove in-repo gitleaks allowlists
+        run: |
+          set -euo pipefail
+          for f in .gitleaksignore .gitleaks.toml; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              echo "::warning file=$f::$f is ignored by the secret gate and was removed before scanning"
+              rm -rf -- "$f"
+            fi
+          done
+
       # Every commit in the PR (or push) range, side branches included (no --first-parent);
       # -m also diffs merge commits against each parent, so content added in a merge is scanned.
-      # Output is redacted; exit code 1 on any finding fails the job.
+      # Output is redacted; exit code 1 on any finding fails the job. Inline gitleaks:allow is not honored.
       - name: Scan commits for secrets
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -146,12 +159,12 @@ jobs:
             range="--all"
           fi
           echo "Scanning range: $range"
-          gitleaks git --no-banner --redact --exit-code 1 \
+          gitleaks git --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
             --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" \
             --log-opts="-m --full-history ${range}" .
 
       # Defense in depth: also scan the checked-out tree (PR merge result / pushed commit).
       - name: Scan working tree for secrets
         run: |
-          gitleaks dir --no-banner --redact --exit-code 1 \
+          gitleaks dir --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
             --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" .
