@@ -3,6 +3,7 @@ plugins {
     kotlin("plugin.spring") version "2.4.21"
     id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
+    id("org.owasp.dependencycheck") version "12.2.2"
 }
 
 group = "br.andrew"
@@ -76,4 +77,14 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
 }
 kotlin {
     jvmToolchain(25)
+}
+
+// Gate de dependencias vulneraveis (OWASP dependency-check), igual ao sap-rovema: falha com CVSS >= 7.
+// NVD_API_KEY e opcional (sem ela o download do NVD e bem mais lento).
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    failOnError = true
+    skipTestGroups = false
+    formats = listOf("HTML", "JSON")
+    System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
 }

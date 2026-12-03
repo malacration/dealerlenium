@@ -23,12 +23,70 @@ jobs:
           cache: gradle
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Run tests
         run: |
           chmod +x gradlew
           ./gradlew test
+
+  dependency-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Compute NVD cache week
+        id: nvd-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # NVD database used by dependency-check (plugin default dir under GRADLE_USER_HOME).
+      # Weekly key; the plugin still applies incremental NVD updates on top of the restored copy.
+      # Split restore/save: the combined action only saves on success, and this gate may fail.
+      - name: Restore NVD data
+        id: nvd-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: nvd-data-${{ runner.os }}-${{ steps.nvd-week.outputs.week }}
+          restore-keys: |
+            nvd-data-${{ runner.os }}-
+
+      # Fails the job on any dependency with CVSS >= 7 (see dependencyCheck in build.gradle.kts).
+      - name: Check dependencies for vulnerabilities
+        id: dependency_check
+        run: |
+          chmod +x gradlew
+          if [ -z "$NVD_API_KEY" ]; then unset NVD_API_KEY; fi
+          ./gradlew dependencyCheckAnalyze
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      # Save only when the analysis completed (report exists), so a failed NVD download is not cached.
+      - name: Save NVD data
+        if: ${{ always() && steps.nvd-cache.outputs.cache-hit != 'true' && hashFiles('build/reports/dependency-check-report.json') != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: nvd-data-${{ runner.os }}-${{ steps.nvd-week.outputs.week }}
+
+      - name: Upload dependency vulnerability report
+        if: ${{ always() && steps.dependency_check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-check-report
+          path: build/reports/dependency-check-report.*
+          if-no-files-found: warn
+          retention-days: 50
 
   secret-scan:
     if: github.event_name == 'pull_request'
@@ -41,7 +99,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Fails the job when a leak is found (gitleaks exit code 1).
       - name: Scan secrets with Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
