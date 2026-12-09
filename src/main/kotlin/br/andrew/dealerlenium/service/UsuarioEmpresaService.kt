@@ -28,7 +28,7 @@ class UsuarioEmpresaService(
 
     private fun getRoles(authentication: Authentication): Set<String> {
         val roles = authentication.authorities
-            .map { it.authority.trim().uppercase() }
+            .mapNotNull { it.authority?.trim()?.uppercase() }
             .filter { it.isNotBlank() }
             .toSet()
 

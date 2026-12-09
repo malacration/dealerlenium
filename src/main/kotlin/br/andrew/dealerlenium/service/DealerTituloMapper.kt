@@ -1,12 +1,13 @@
 package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.infrastructure.configurations.Empresa
+import br.andrew.dealerlenium.infrastructure.json.asTextJackson2
 import br.andrew.dealerlenium.model.ContaReceber
 import br.andrew.dealerlenium.model.SituacaoContaReceber
-import com.fasterxml.jackson.databind.JsonNode
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -16,7 +17,7 @@ class DealerTituloMapper {
     fun map(row: JsonNode, empresa: Empresa): ContaReceber? {
         val fields = row.properties().associate { normalize(it.key) to it.value }
         fun text(vararg names: String): String? = names.firstNotNullOfOrNull { name ->
-            fields[normalize(name)]?.takeUnless { it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }
+            fields[normalize(name)]?.takeUnless { it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }
         }
         fun required(vararg names: String): String = text(*names) ?: invalid("Campo ${names.first()} ausente no retorno de titulos.")
         fun money(name: String): BigDecimal {

@@ -1,15 +1,16 @@
 package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.infrastructure.configurations.DealerWebServiceProperties
+import br.andrew.dealerlenium.infrastructure.json.asTextJackson2
 import br.andrew.dealerlenium.model.ClienteSelecao
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.server.ResponseStatusException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import org.w3c.dom.Element
 import org.w3c.dom.Document
 import java.io.StringReader
@@ -169,9 +170,9 @@ class DealerTituloWebService(
             return json.toList().onEach { row ->
                 if (!row.isObject) falha("Titulo retornado em formato invalido.")
                 val messages = row.get("Messages")
-                val error = messages?.takeIf { it.isArray }?.firstOrNull { it.path("Type").asText().uppercase() in setOf("E", "ERROR", "ERRO") }
+                val error = messages?.takeIf { it.isArray }?.firstOrNull { it.path("Type").asTextJackson2().uppercase() in setOf("E", "ERROR", "ERRO") }
                 if (error != null) {
-                    val description = diagnostics.safe(error.path("Description").asText()).takeIf { it.isNotEmpty() }
+                    val description = diagnostics.safe(error.path("Description").asTextJackson2()).takeIf { it.isNotEmpty() }
                     falha("Web Service retornou erro no titulo${description?.let { ": $it" } ?: "."}")
                 }
             }

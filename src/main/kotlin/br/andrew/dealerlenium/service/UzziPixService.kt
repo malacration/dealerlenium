@@ -2,7 +2,8 @@ package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.infrastructure.configurations.EmpresaProperties
 import br.andrew.dealerlenium.infrastructure.configurations.UzziPixProperties
-import com.fasterxml.jackson.databind.JsonNode
+import br.andrew.dealerlenium.infrastructure.json.asTextJackson2
+import br.andrew.dealerlenium.infrastructure.json.intValueJackson2
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.slf4j.LoggerFactory
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
@@ -200,12 +202,12 @@ private fun JsonNode.toTransactionStatus(): UzziPixTransactionStatus {
 
 private fun firstText(primary: JsonNode, fallback: JsonNode, vararg keys: String): String? {
     for (key in keys) {
-        primary[key]?.takeIf { !it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        primary[key]?.takeIf { !it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     }
 
     if (primary !== fallback) {
         for (key in keys) {
-            fallback[key]?.takeIf { !it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            fallback[key]?.takeIf { !it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         }
     }
 
@@ -217,8 +219,8 @@ private fun firstBoolean(primary: JsonNode, fallback: JsonNode, vararg keys: Str
         primary[key]?.takeIf { !it.isNull }?.let { node ->
             return when {
                 node.isBoolean -> node.booleanValue()
-                node.isTextual -> node.asText().trim().lowercase().let { it == "true" || it == "1" }
-                node.isNumber -> node.intValue() != 0
+                node.isString -> node.asTextJackson2().trim().lowercase().let { it == "true" || it == "1" }
+                node.isNumber -> node.intValueJackson2() != 0
                 else -> null
             }
         }
@@ -229,8 +231,8 @@ private fun firstBoolean(primary: JsonNode, fallback: JsonNode, vararg keys: Str
             fallback[key]?.takeIf { !it.isNull }?.let { node ->
                 return when {
                     node.isBoolean -> node.booleanValue()
-                    node.isTextual -> node.asText().trim().lowercase().let { it == "true" || it == "1" }
-                    node.isNumber -> node.intValue() != 0
+                    node.isString -> node.asTextJackson2().trim().lowercase().let { it == "true" || it == "1" }
+                    node.isNumber -> node.intValueJackson2() != 0
                     else -> null
                 }
             }
@@ -245,7 +247,7 @@ private fun firstDecimal(primary: JsonNode, fallback: JsonNode, vararg keys: Str
         primary[key]?.takeIf { !it.isNull }?.let { node ->
             return when {
                 node.isNumber -> node.decimalValue()
-                node.isTextual -> node.asText().trim().replace(",", ".").toBigDecimalOrNull()
+                node.isString -> node.asTextJackson2().trim().replace(",", ".").toBigDecimalOrNull()
                 else -> null
             }
         }
@@ -256,7 +258,7 @@ private fun firstDecimal(primary: JsonNode, fallback: JsonNode, vararg keys: Str
             fallback[key]?.takeIf { !it.isNull }?.let { node ->
                 return when {
                     node.isNumber -> node.decimalValue()
-                    node.isTextual -> node.asText().trim().replace(",", ".").toBigDecimalOrNull()
+                    node.isString -> node.asTextJackson2().trim().replace(",", ".").toBigDecimalOrNull()
                     else -> null
                 }
             }
@@ -268,12 +270,12 @@ private fun firstDecimal(primary: JsonNode, fallback: JsonNode, vararg keys: Str
 
 private fun firstDate(primary: JsonNode, fallback: JsonNode, vararg keys: String): OffsetDateTime? {
     for (key in keys) {
-        primary[key]?.takeIf { !it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }?.let { return parseOffsetDateTime(it) }
+        primary[key]?.takeIf { !it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }?.let { return parseOffsetDateTime(it) }
     }
 
     if (primary !== fallback) {
         for (key in keys) {
-            fallback[key]?.takeIf { !it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }?.let { return parseOffsetDateTime(it) }
+            fallback[key]?.takeIf { !it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }?.let { return parseOffsetDateTime(it) }
         }
     }
 
