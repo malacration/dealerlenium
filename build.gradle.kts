@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+
 plugins {
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.4.21"
@@ -38,6 +40,19 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// The Kotlin plugin creates kotlinAbiValidationCompatClasspath (ABI validation, unused here) with
+// kotlin-build-tools-impl "strictly 2.4.0", affected by CVE-2026-53914 (fixed in 2.4.20). It is not
+// packaged, but dependency-check scans it; align it with the project's Kotlin plugin version.
+configurations.matching { it.name == "kotlinAbiValidationCompatClasspath" }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        listOf("kotlin-build-tools-impl", "kotlin-build-tools-cri-impl", "kotlin-compiler-runner").forEach {
+            substitute(module("org.jetbrains.kotlin:$it"))
+                .using(module("org.jetbrains.kotlin:$it:${getKotlinPluginVersion()}"))
+                .because("CVE-2026-53914: build tools < 2.4.20")
+        }
+    }
 }
 
 tasks.withType<Test>().configureEach {
