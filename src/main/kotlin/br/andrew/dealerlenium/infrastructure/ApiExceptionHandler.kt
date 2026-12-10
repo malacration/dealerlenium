@@ -53,7 +53,7 @@ class ApiExceptionHandler {
         ex: HandlerMethodValidationException,
         request: HttpServletRequest,
     ): ResponseEntity<ApiErrorResponse> {
-        val firstMessage = ex.allValidationResults
+        val firstMessage = ex.parameterValidationResults
             .flatMap { it.resolvableErrors }
             .firstOrNull()
             ?.defaultMessage

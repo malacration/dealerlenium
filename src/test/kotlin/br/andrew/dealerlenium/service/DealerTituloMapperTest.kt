@@ -1,7 +1,7 @@
 package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.model.SituacaoContaReceber
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.ObjectNode
 import org.junit.jupiter.api.Test
 import org.springframework.web.server.ResponseStatusException
 import java.math.BigDecimal

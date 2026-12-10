@@ -1,7 +1,8 @@
 package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.infrastructure.configurations.DealerWebServiceProperties
-import com.fasterxml.jackson.databind.JsonNode
+import br.andrew.dealerlenium.infrastructure.json.asTextJackson2
+import tools.jackson.databind.JsonNode
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
@@ -137,7 +138,7 @@ class NotasEntradaContasPagarService(
     internal fun titulo(row: JsonNode, empresaCodigo: Int): Titulo? {
         val campos = row.properties().associate { normalizar(it.key) to it.value }
         fun texto(vararg nomes: String): String? = nomes.firstNotNullOfOrNull { nome ->
-            campos[normalizar(nome)]?.takeUnless { it.isNull }?.asText()?.trim()?.takeIf { it.isNotEmpty() }
+            campos[normalizar(nome)]?.takeUnless { it.isNull }?.asTextJackson2()?.trim()?.takeIf { it.isNotEmpty() }
         }
         fun inteiro(vararg nomes: String): Long? = texto(*nomes)?.replace(',', '.')?.toBigDecimalOrNull()
             ?.let { runCatching { it.longValueExact() }.getOrNull() }

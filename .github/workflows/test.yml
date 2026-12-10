@@ -23,25 +23,151 @@ jobs:
           cache: gradle
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Run tests
         run: |
           chmod +x gradlew
           ./gradlew test
 
-  secret-scan:
-    if: github.event_name == 'pull_request'
+  dependency-check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Compute NVD cache week
+        id: nvd-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # NVD database used by dependency-check (plugin default dir under GRADLE_USER_HOME), weekly key.
+      # Split restore/save: the combined action only saves on job success, and the gate may fail.
+      - name: Restore NVD data
+        id: nvd-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: nvd-data-${{ runner.os }}-${{ steps.nvd-week.outputs.week }}
+          restore-keys: |
+            nvd-data-${{ runner.os }}-
+
+      # Update the NVD DB on its own (incremental on top of the restored copy).
+      - name: Update NVD data
+        id: nvd-update
+        run: |
+          chmod +x gradlew
+          if [ -z "$NVD_API_KEY" ]; then unset NVD_API_KEY; fi
+          # The Gradle daemon's default 512 MiB heap thrashes on the NVD data; CI-only setting.
+          ./gradlew dependencyCheckUpdate -Dorg.gradle.jvmargs=-Xmx3g
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      # Never cache a partial DB: save only after a successful update and when there was no exact hit
+      # (the weekly key is immutable). Push-to-main runs seed the cache visible to all PRs.
+      - name: Save NVD data
+        if: ${{ steps.nvd-update.outcome == 'success' && steps.nvd-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: nvd-data-${{ runner.os }}-${{ steps.nvd-week.outputs.week }}
+
+      # Fails the job on any dependency with CVSS >= 7 (see dependencyCheck in build.gradle.kts).
+      # Auto-update disabled: uses the DB prepared by the previous step.
+      - name: Check dependencies for vulnerabilities
+        id: dependency_check
+        # The Gradle daemon's default 512 MiB heap thrashes on the NVD data; CI-only setting.
+        run: ./gradlew dependencyCheckAnalyze -PnvdAutoUpdate=false -Dorg.gradle.jvmargs=-Xmx3g
+
+      - name: Upload dependency vulnerability report
+        if: ${{ always() && steps.dependency_check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-check-report
+          path: build/reports/dependency-check-report.*
+          if-no-files-found: warn
+          retention-days: 50
+
+  # Secret gate: gitleaks CLI (pinned release, checksum-verified) instead of gitleaks-action, which
+  # only scans the first page (30) of PR commits and uses --no-merges --first-parent.
+  secret-scan:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+      # Default rules only: takes precedence over a .gitleaks.toml in the repo, so a PR cannot
+      # allowlist its own leak. Allowlisting requires changing this workflow.
+      GITLEAKS_CONFIG_TOML: |
+        title = "gitleaks default rules"
+        [extend]
+        useDefault = true
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Scan secrets with Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+      - name: Install Gitleaks
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+
+      # gitleaks always loads {source}/.gitleaksignore (even with --gitleaks-ignore-path) and the
+      # git-history scan also reads it from the working tree, so remove in-repo allowlist files before
+      # scanning: a PR must not be able to suppress its own findings. Suppressions need a workflow change.
+      - name: Remove in-repo gitleaks allowlists
+        run: |
+          set -euo pipefail
+          for f in .gitleaksignore .gitleaks.toml; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              echo "::warning file=$f::$f is ignored by the secret gate and was removed before scanning"
+              rm -rf -- "$f"
+            fi
+          done
+
+      # Every commit in the PR (or push) range, side branches included (no --first-parent);
+      # -m also diffs merge commits against each parent, so content added in a merge is scanned.
+      # --text forces textual diffs, so a .gitattributes "-diff"/binary marker cannot hide a file.
+      # Output is redacted; exit code 1 on any finding fails the job. Inline gitleaks:allow is not honored.
+      - name: Scan commits for secrets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+              && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            range="${PUSH_BEFORE}..${PUSH_AFTER}"
+          else
+            # New branch or force push with an unknown base: scan the whole history.
+            range="--all"
+          fi
+          echo "Scanning range: $range"
+          gitleaks git --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
+            --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" \
+            --log-opts="-m --full-history --text ${range}" .
+
+      # Defense in depth: also scan the checked-out tree (PR merge result / pushed commit).
+      - name: Scan working tree for secrets
+        run: |
+          gitleaks dir --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
+            --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore" .

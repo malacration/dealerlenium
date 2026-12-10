@@ -5,7 +5,7 @@ import br.andrew.dealerlenium.infrastructure.configurations.EmpresaConfig
 import br.andrew.dealerlenium.infrastructure.configurations.EmpresaProperties
 import br.andrew.dealerlenium.model.ContaReceber
 import br.andrew.dealerlenium.model.SituacaoContaReceber
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import java.math.BigDecimal

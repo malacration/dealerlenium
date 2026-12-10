@@ -4,6 +4,7 @@ import br.andrew.dealerlenium.DealerProperties
 import br.andrew.dealerlenium.browser.BrowserRuntime
 import br.andrew.dealerlenium.service.StaleDealerReadException
 import com.codeborne.selenide.Condition.visible
+import com.fasterxml.jackson.annotation.JsonProperty
 import org.springframework.stereotype.Component
 
 @Component
@@ -115,6 +116,8 @@ data class ContasReceberRegistro(
     val tituloAtrasoHabilitado: Boolean,
     val pagamento: String?,
     val valor: String?,
+    // Jackson 2 serializava getAAprovar() como "aaprovar"; o Jackson 3 geraria "AAprovar".
+    @get:JsonProperty("aaprovar")
     val aAprovar: String?,
     val saldo: String?,
     val observacao: String?,

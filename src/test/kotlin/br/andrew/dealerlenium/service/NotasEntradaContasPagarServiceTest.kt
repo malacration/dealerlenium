@@ -1,7 +1,7 @@
 package br.andrew.dealerlenium.service
 
 import br.andrew.dealerlenium.infrastructure.configurations.DealerWebServiceProperties
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus

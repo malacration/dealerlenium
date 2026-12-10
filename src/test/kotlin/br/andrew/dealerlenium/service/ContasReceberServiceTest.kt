@@ -10,7 +10,7 @@ import org.mockito.Mockito.*
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.ObjectNode
 import kotlin.test.*
 
 class ContasReceberServiceTest {

@@ -1,8 +1,11 @@
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+
 plugins {
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.4.21"
-    id("org.springframework.boot") version "3.5.16"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
+    id("org.owasp.dependencycheck") version "12.2.2"
 }
 
 group = "br.andrew"
@@ -11,9 +14,6 @@ version = findProperty("projectVersion")?.toString() ?: "1.0-SNAPSHOT"
 repositories {
     mavenCentral()
 }
-
-// O BOM do Spring Boot 3.5 fixa Selenium 4.31.0; alinha com a versao exigida pelo Selenide.
-extra["selenium.version"] = "4.51.0"
 
 sourceSets {
     named("test") {
@@ -24,11 +24,17 @@ sourceSets {
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter")
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // Boot 4: a auto-config do RestClient.Builder saiu do starter web para um modulo proprio.
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     implementation("org.springframework.boot:spring-boot-starter-data-mongodb")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
+    // Boot 4 deixou de ler spring.data.mongodb.uri (agora spring.mongodb.uri) e a configuracao de
+    // producao e externa ao repositorio. O migrator remapeia as chaves antigas em runtime e loga um WARN
+    // com o que renomear; remover depois que application-*.yml de hmg/prd estiverem migrados.
+    runtimeOnly("org.springframework.boot:spring-boot-properties-migrator")
     implementation("com.codeborne:selenide:7.19.1")
     implementation("net.sourceforge.tess4j:tess4j:5.20.0")
     testRuntimeOnly("org.seleniumhq.selenium:selenium-devtools-v155:4.51.0") {
@@ -37,6 +43,19 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// The Kotlin plugin creates kotlinAbiValidationCompatClasspath (ABI validation, unused here) with
+// kotlin-build-tools-impl "strictly 2.4.0", affected by CVE-2026-53914 (fixed in 2.4.20). It is not
+// packaged, but dependency-check scans it; align it with the project's Kotlin plugin version.
+configurations.matching { it.name == "kotlinAbiValidationCompatClasspath" }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        listOf("kotlin-build-tools-impl", "kotlin-build-tools-cri-impl", "kotlin-compiler-runner").forEach {
+            substitute(module("org.jetbrains.kotlin:$it"))
+                .using(module("org.jetbrains.kotlin:$it:${getKotlinPluginVersion()}"))
+                .because("CVE-2026-53914: build tools < 2.4.20")
+        }
+    }
 }
 
 tasks.withType<Test>().configureEach {
@@ -107,4 +126,17 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
 }
 kotlin {
     jvmToolchain(25)
+}
+
+// Gate de dependencias vulneraveis (OWASP dependency-check), igual ao sap-rovema: falha com CVSS >= 7.
+// NVD_API_KEY e opcional (sem ela o download do NVD e bem mais lento).
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    failOnError = true
+    skipTestGroups = false
+    formats = listOf("HTML", "JSON")
+    System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
+    // CI runs dependencyCheckUpdate as its own step and analyzes with -PnvdAutoUpdate=false,
+    // so a partial NVD download is never cached and the gate result is independent of the update.
+    autoUpdate = (findProperty("nvdAutoUpdate") as String?)?.toBoolean() ?: true
 }
