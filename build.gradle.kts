@@ -1,25 +1,10 @@
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 
-// Build-time only: the dependency-check plugin classpath pulls vulnerable releases of these
-// libraries (GitHub advisories, HIGH/MEDIUM). Raise them to the patched versions; nothing here goes
-// into the application jar.
-buildscript {
-    dependencies {
-        classpath(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
-        constraints {
-            classpath("com.google.guava:guava:33.8.0-jre")
-            classpath("org.jsoup:jsoup:1.24.1")
-            classpath("org.json:json:20260814")
-        }
-    }
-}
-
 plugins {
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.4.21"
     id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
-    id("org.owasp.dependencycheck") version "13.0.0"
 }
 
 group = "br.andrew"
@@ -61,7 +46,7 @@ dependencies {
 
 // The Kotlin plugin creates kotlinAbiValidationCompatClasspath (ABI validation, unused here) with
 // kotlin-build-tools-impl "strictly 2.4.0", affected by CVE-2026-53914 (fixed in 2.4.20). It is not
-// packaged, but dependency-check scans it; align it with the project's Kotlin plugin version.
+// packaged, but it is part of the dependency graph sent to GitHub; align it with the project's Kotlin plugin version.
 configurations.matching { it.name == "kotlinAbiValidationCompatClasspath" }.configureEach {
     resolutionStrategy.dependencySubstitution {
         listOf("kotlin-build-tools-impl", "kotlin-build-tools-cri-impl", "kotlin-compiler-runner").forEach {
@@ -140,17 +125,4 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
 }
 kotlin {
     jvmToolchain(25)
-}
-
-// Gate de dependencias vulneraveis (OWASP dependency-check), igual ao sap-rovema: falha com CVSS >= 7.
-// NVD_API_KEY e opcional (sem ela o download do NVD e bem mais lento).
-dependencyCheck {
-    failBuildOnCVSS = 7.0f
-    failOnError = true
-    skipTestGroups = false
-    formats = listOf("HTML", "JSON")
-    System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
-    // CI runs dependencyCheckUpdate as its own step and analyzes with -PnvdAutoUpdate=false,
-    // so a partial NVD download is never cached and the gate result is independent of the update.
-    autoUpdate = (findProperty("nvdAutoUpdate") as String?)?.toBoolean() ?: true
 }
