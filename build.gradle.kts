@@ -39,6 +39,13 @@ dependencies {
     testRuntimeOnly("org.seleniumhq.selenium:selenium-devtools-v155:4.51.0") {
         isTransitive = false
     }
+    constraints {
+        // tess4j > pdfbox-debugger traz bouncycastle 1.84: GHSA-9pwp-9qqc-pr26 (critical) e
+        // GHSA-qp49-qgx5-5m26 (high), corrigidos na 1.85.
+        listOf("bcprov-jdk18on", "bcpkix-jdk18on", "bcutil-jdk18on").forEach {
+            implementation("org.bouncycastle:$it:1.85") { because("GHSA-9pwp-9qqc-pr26, GHSA-qp49-qgx5-5m26") }
+        }
+    }
     testImplementation(kotlin("test"))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
